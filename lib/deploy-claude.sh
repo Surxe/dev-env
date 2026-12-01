@@ -254,10 +254,16 @@ deploy_dsh(){
 #     user-owned patch surface, applied after every bundle layer). Best-effort:
 #     skips (warns, never fails) if the profile dir is absent. Idempotent — and
 #     it will NOT clobber a cordis.patch.yml the user has hand-edited. ---
-deploy_dsh_statusbar(){   # $1 = staged dsh dir (statusbar.mjs + cordis.patch.yml)
-    local src="$1" profile profdir dest stripped
+#     The module ships in its own dev-status-bar/ dir WITH a package.json: dsh's
+#     plugin-package inventory identifies every loose module by its nearest
+#     manifest and requires name + version; the pnpm-managed profile package.json
+#     has no version, so a module sitting directly in the profile dir fails every
+#     model request ("DeepSeek request extension preparation failed").
+deploy_dsh_statusbar(){   # $1 = staged dsh dir (dev-status-bar/ + cordis.patch.yml)
+    local src="$1" profile profdir dest stripped pkg="dev-status-bar"
     [ -d "$src" ] || { say "dsh statusbar: no source — skipping"; return 0; }
-    [ -f "$src/statusbar.mjs" ] || { say "dsh statusbar: no statusbar.mjs — skipping"; return 0; }
+    [ -f "$src/$pkg/statusbar.mjs" ] && [ -f "$src/$pkg/package.json" ] || \
+        { say "dsh statusbar: no $pkg/{statusbar.mjs,package.json} — skipping"; return 0; }
     profile="${DSH_PROFILE:-dsh-tui}"
     profdir="$DSH_HOME_DIR/profiles/$profile"
     if [ ! -d "$profdir" ]; then
@@ -265,12 +271,20 @@ deploy_dsh_statusbar(){   # $1 = staged dsh dir (statusbar.mjs + cordis.patch.ym
         return 0
     fi
 
-    # The plugin file itself is always refreshed (it is dev-env-owned).
-    install -D -m 0644 "$src/statusbar.mjs" "$profdir/statusbar.mjs"
-    say "dsh statusbar -> $profdir/statusbar.mjs"
+    # The plugin package itself is always refreshed (it is dev-env-owned).
+    install -D -m 0644 "$src/$pkg/statusbar.mjs" "$profdir/$pkg/statusbar.mjs"
+    install -D -m 0644 "$src/$pkg/package.json" "$profdir/$pkg/package.json"
+    say "dsh statusbar -> $profdir/$pkg/"
 
     # Wire the mount into the profile's cordis.patch.yml (the user surface).
     dest="$profdir/cordis.patch.yml"
+    # Migrate the pre-package layout (module loose in the profile dir): repoint
+    # the row and drop the stale copy. Targeted rewrite of our own row only.
+    if [ -f "$dest" ] && grep -qE '^[[:space:]]*name:[[:space:]]*\./statusbar\.mjs[[:space:]]*$' "$dest"; then
+        sed -i -E "s#^([[:space:]]*name:[[:space:]]*)\./statusbar\.mjs[[:space:]]*\$#\1./$pkg/statusbar.mjs#" "$dest"
+        say "dsh statusbar: migrated mount -> ./$pkg/statusbar.mjs in $dest"
+    fi
+    rm -f "$profdir/statusbar.mjs"
     if [ -f "$dest" ] && grep -q 'dev-status-bar' "$dest"; then
         say "dsh statusbar: already wired in $dest"
         return 0

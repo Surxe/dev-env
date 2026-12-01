@@ -21,7 +21,7 @@
  *   - ctx N% : latest assistant/message usage.input / requestContext().contextWindow.
  *   - repo   : the active repo under /srv/dev/repos, from the launch cwd.
  *
- * Mounted as a local `./statusbar.mjs` row in the dsh-tui profile's
+ * Mounted as a local `./dev-status-bar/statusbar.mjs` row in the dsh-tui profile's
  * cordis.patch.yml (see dev-env/dsh/cordis.patch.yml), deployed by dev-env's
  * install.sh (deploy_dsh_statusbar). Self-contained: presets/plugins are copied
  * outside the package, so this file imports only Node builtins.
