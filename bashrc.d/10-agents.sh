@@ -1,5 +1,5 @@
 # --- Coding-agent shortcuts (dev user).
-# `cc` launches Claude Code with permission prompts bypassed. To start a fresh
+# `cc` launches Claude Code in auto permission mode. To start a fresh
 # session, exit (Ctrl+D twice, or /exit) and run `cc` again — a new process gets
 # a genuinely fresh identity, which `/clear` doesn't (it keeps a --name/rename
 # and only drops the AI-generated title).
@@ -8,7 +8,7 @@
 # shell (see users/ethan/.bashrc.d/10-devsh.sh and users/ethan/localbin/dev-cc):
 # a function loads in interactive dev shells the same way an alias would.
 cc() {
-    claude --dangerously-skip-permissions "$@"
+    claude --permission-mode auto "$@"
 }
 
 # Put the shared dev bins (~/.agents/bin, deployed by dev-env) on PATH so scripts
