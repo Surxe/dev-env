@@ -49,8 +49,11 @@ before; `dev-env` owns only the shared slice.
   single dim line `host · model · ctx% · repo` above the prompt — the dsh-tui
   parity of `statusline.py` (dsh has no 5h/wk rate-limit windows, and its scalar
   `ctx.tuiStatus.set` seam is monochrome, so those differ from the Claude bar).
-  Installed by `deploy_dsh_statusbar`; won't clobber a hand-edited
-  `cordis.patch.yml`.
+  Installed by `deploy_dsh_statusbar` into its own `dev-status-bar/` package dir
+  (with a `package.json` carrying name + version: dsh's plugin-package inventory
+  identifies every loose module by its nearest manifest, and the pnpm-managed
+  profile `package.json` has no version, which fails every model request with
+  `REQUEST_EXTENSION`); won't clobber a hand-edited `cordis.patch.yml`.
 - `sections/shared.md` — the **shared section of the global `AGENTS.md`** (the file
   symlinked to `~/.claude/CLAUDE.md` / `~/.dsh/AGENTS.md`). Each machine repo owns its
   own blueprint of box-specific prose and builds it with `lib/build-agents-md.sh`; a

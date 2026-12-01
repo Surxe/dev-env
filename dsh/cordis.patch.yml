@@ -2,7 +2,8 @@
 #
 # This is the canonical profile patch layer deployed by dev-env's install.sh
 # (deploy_dsh_statusbar) to ~/.dsh/profiles/<profile>/cordis.patch.yml when that
-# file is absent or the stock empty `[]`. It mounts the local ./statusbar.mjs
+# file is absent or the stock empty `[]`. It mounts the local
+# ./dev-status-bar/statusbar.mjs
 # status contribution, rendering `host · model · ctx% · repo` above the prompt.
 #
 # The profile cordis.patch.yml is a top-level YAML array of loader patch entries
@@ -16,5 +17,5 @@
     # lacks the row degrades to no status bar instead of a boot deadlock (the
     # dsh-tui UI-service inject rule, issue #183).
     - id: dev-status-bar
-      name: ./statusbar.mjs
+      name: ./dev-status-bar/statusbar.mjs
       inject: [tuiStatus]

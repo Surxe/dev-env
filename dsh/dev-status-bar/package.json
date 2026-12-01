@@ -1,0 +1,7 @@
+{
+  "name": "dev-status-bar",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "dev-env dsh-tui status bar (host . model . ctx% . repo). Its own manifest so dsh's plugin-package inventory can identify it; without one it falls through to the profile's version-less package.json and every request fails with REQUEST_EXTENSION."
+}
