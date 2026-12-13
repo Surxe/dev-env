@@ -1,0 +1,17 @@
+{
+  "permissions": [
+    {"list": "deny", "rule": "Read(//etc/home-server/**)", "why": "Root-only secret files of the home server's services."},
+    {"list": "deny", "rule": "Read(//etc/valheim/**)", "why": "Valheim server password and webhooks."},
+    {"list": "deny", "rule": "Read(//etc/wrfdb/secrets/**)", "why": "The WRF guest's secrets directory (WRFrontiersDB ADR-0022, decision 3)."},
+    {"list": "deny", "rule": "Read(//run/secrets/**)", "why": "Compose secrets inside a container."},
+    {"list": "deny", "rule": "Read(//home/*/.git-credentials)", "why": "git credential store."},
+    {"list": "deny", "rule": "Read(//home/*/.config/git/credentials)", "why": "git credential store, alternative location."},
+    {"list": "deny", "rule": "Read(//home/*/.netrc)", "why": "git and curl credentials."},
+    {"list": "deny", "rule": "Read(//home/*/.config/gh/hosts.yml)", "why": "GitHub CLI token."},
+    {"list": "deny", "rule": "Read(//home/*/.ssh/id_*)", "why": "SSH private keys. Also hides the .pub files: rule globs cannot reliably exclude a suffix ([!b] was tried and let private keys through). `ssh-keygen -yf KEY` prints the public key."},
+    {"list": "deny", "rule": "Read(//home/*/.claude/.credentials.json)", "why": "Claude Code login."},
+    {"list": "deny", "rule": "Read(//home/*/.dsh/.credentials.yaml)", "why": "DeepSeek Harness login."},
+    {"list": "deny", "rule": "Read(//home/*/.config/deepseek/env)", "why": "DeepSeek API key."},
+    {"list": "deny", "rule": "Read(//home/*/.config/restic/**)", "why": "Backup repository passwords and keys."}
+  ]
+}

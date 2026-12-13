@@ -19,12 +19,15 @@ happened — this skill just gets the change onto a branch and into a PR.
 `gh` is persistently authenticated for `dev` as `Surxe-dev` (via
 `~/.config/gh/hosts.yml`), so just call `gh` directly — no `GH_TOKEN`, no
 `git credential fill`. If a `gh` call ever fails with an auth error, the login
-has been lost; re-persist it from the token in the git credential store:
+has been lost; it is re-persisted from the token in the git credential store:
 
 ```
 tok=$(sed -n 's#.*://[^:]*:\([^@]*\)@.*#\1#p' ~/.git-credentials)
 printf '%s' "$tok" | gh auth login --with-token
 ```
+
+The secrets guard (`hooks/secrets-guard.py` in dev-env) blocks agents from reading that
+file, so do not run this yourself: give Ethan the command to run with the `!` prefix.
 
 If that token is empty or the login still fails, stop and tell the user.
 

@@ -372,7 +372,8 @@ deploy_gitconfig(){
 }
 
 # --- _claude_settings: merge-only, idempotent edit of dev's ~/.claude/settings.json
-#     via lib/claude-settings.py (set KEY JSON | add-hook EVENT CMD | apply-hooks LIST). The helper
+#     via lib/claude-settings.py (set KEY JSON | add-hook EVENT CMD | apply-hooks LIST |
+#     apply-permissions LIST). The helper
 #     refuses a settings.json that does not parse rather than overwriting it, so a
 #     failure here warns and leaves the file alone instead of failing the deploy. ---
 _claude_settings(){
@@ -406,14 +407,35 @@ deploy_statusline(){   # $1 = staged statusline.py
 #     command is already wired is left alone, and nothing is pruned. Each hook-owning
 #     repo declares its own list (dev-env's shared hooks.json here; e.g. claude-tts's
 #     Stop hook, applied by my-system), so adding a hook is a data edit, not a new
-#     deploy function. ---
-deploy_hooks(){   # $1 = staged hooks.json
-    local src="$1"
+#     deploy function. Hook SCRIPTS (hooks/) are copied to ~/.agents/hooks first, so
+#     settings.json never points at a script that is not there yet. ---
+deploy_hooks(){   # $1 = staged hooks.json, $2 = staged hooks dir (optional)
+    local src="$1" scripts="${2:-}" f
+    if [ -d "$scripts" ]; then
+        for f in "$scripts"/*; do
+            [ -f "$f" ] || continue
+            install -D -m 0755 "$f" "$AGENTS_DIR/hooks/$(basename "$f")"
+            say "hook script -> $AGENTS_DIR/hooks/$(basename "$f")"
+        done
+    fi
     [ -e "$src" ] || { say "hooks: no hook list — skipping"; return 0; }
     if _claude_settings apply-hooks "$src"; then
         say "hooks: applied $(python3 -c 'import json,sys; print(len(json.load(open(sys.argv[1]))["hooks"]))' "$src") declared hook(s) -> $CLAUDE_DIR/settings.json"
     else
         say "!! hooks: settings.json not updated (see above)"
+    fi
+}
+
+# --- deploy_permissions: apply a declared rule list (permissions.json) to
+#     settings.json's permissions lists — additive and idempotent, like deploy_hooks.
+#     Nothing is pruned: a rule dropped from the list must be removed by hand. ---
+deploy_permissions(){   # $1 = staged permissions.json
+    local src="$1"
+    [ -e "$src" ] || { say "permissions: no rule list — skipping"; return 0; }
+    if _claude_settings apply-permissions "$src"; then
+        say "permissions: applied declared rules -> $CLAUDE_DIR/settings.json"
+    else
+        say "!! permissions: settings.json not updated (see above)"
     fi
 }
 

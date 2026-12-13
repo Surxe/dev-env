@@ -23,10 +23,22 @@ keeps a hooks.json listing them and its installer runs `apply-hooks` on it. Form
 command is left alone; nothing is pruned), and validates the whole list before
 touching the file.
 
+Permission rules are declared the same way, in a permissions.json applied with
+`apply-permissions`. LIST is one of allow, ask, deny:
+
+    {"permissions": [
+        {"list": "deny", "rule": "Read(~/.netrc)", "why": "free text, ignored"}
+    ]}
+
+Also additive: a rule already in its list is left alone, rules and other keys under
+"permissions" that are not declared here are kept, and nothing is pruned (so a rule
+removed from the declaration must be removed from settings.json by hand).
+
 Usage:
     claude-settings.py --file PATH set KEY JSON_VALUE
     claude-settings.py --file PATH add-hook EVENT COMMAND [--matcher M]
     claude-settings.py --file PATH apply-hooks HOOKS_JSON
+    claude-settings.py --file PATH apply-permissions PERMISSIONS_JSON
     claude-settings.py --selftest
 """
 
@@ -90,31 +102,51 @@ def add_hook(data, event, cmd, matcher=None):
         groups.append(group)
 
 
-def load_hook_list(path):
-    """Parse and validate a declared hooks.json; exit (file untouched) on any error."""
+def _load_declared(path, key, required, optional, what):
+    """Parse a declared {KEY: [entry, ...]} file and check every entry: REQUIRED keys are
+    non-empty strings, OPTIONAL ones strings, no others. Exits (settings untouched) on error."""
     try:
         with open(path, encoding="utf-8") as f:
             decl = json.load(f)
     except (OSError, ValueError) as e:
-        sys.exit("claude-settings: cannot read hook list %s (%s)" % (path, e))
-    hooks = decl.get("hooks") if isinstance(decl, dict) else None
-    if not isinstance(hooks, list):
-        sys.exit("claude-settings: %s must be an object with a \"hooks\" list" % path)
-    for i, h in enumerate(hooks):
-        ok = (isinstance(h, dict)
-              and isinstance(h.get("event"), str) and h["event"]
-              and isinstance(h.get("command"), str) and h["command"]
-              and isinstance(h.get("matcher", ""), str)
-              and set(h) <= {"event", "command", "matcher", "why"})
+        sys.exit("claude-settings: cannot read %s list %s (%s)" % (what, path, e))
+    entries = decl.get(key) if isinstance(decl, dict) else None
+    if not isinstance(entries, list):
+        sys.exit("claude-settings: %s must be an object with a \"%s\" list" % (path, key))
+    for i, e in enumerate(entries):
+        ok = (isinstance(e, dict)
+              and all(isinstance(e.get(k), str) and e[k] for k in required)
+              and all(isinstance(e.get(k, ""), str) for k in optional)
+              and set(e) <= set(required) | set(optional))
         if not ok:
-            sys.exit("claude-settings: %s hooks[%d] needs string event+command "
-                     "(optional matcher, why; no other keys)" % (path, i))
-    return hooks
+            sys.exit("claude-settings: %s %s[%d] needs string %s (optional %s; no other keys)"
+                     % (path, key, i, "+".join(required), ", ".join(optional)))
+    return entries
+
+
+def load_hook_list(path):
+    return _load_declared(path, "hooks", ("event", "command"), ("matcher", "why"), "hook")
+
+
+def load_permission_list(path):
+    rules = _load_declared(path, "permissions", ("list", "rule"), ("why",), "permission")
+    for i, r in enumerate(rules):
+        if r["list"] not in ("allow", "ask", "deny"):
+            sys.exit("claude-settings: %s permissions[%d] list must be allow, ask or deny"
+                     % (path, i))
+    return rules
 
 
 def apply_hooks(data, hooks):
     for h in hooks:
         add_hook(data, h["event"], h["command"], h.get("matcher"))
+
+
+def apply_permissions(data, rules):
+    for r in rules:
+        current = data.setdefault("permissions", {}).setdefault(r["list"], [])
+        if r["rule"] not in current:
+            current.append(r["rule"])
 
 
 def selftest():
@@ -151,6 +183,32 @@ def selftest():
         assert len(data["hooks"]["Stop"]) == 1
         assert data["hooks"]["PreToolUse"] == [
             {"matcher": "Bash", "hooks": [{"type": "command", "command": "y hook"}]}]
+        # permission rules merge into existing lists idempotently; other keys survive
+        perms = os.path.join(d, "permissions.json")
+        with open(perms, "w") as f:
+            json.dump({"permissions": [
+                {"list": "deny", "rule": "Read(~/.a)", "why": "already there"},
+                {"list": "deny", "rule": "Read(~/.b)"},
+            ]}, f)
+        data["permissions"] = {"defaultMode": "auto", "allow": ["Bash(ls)"],
+                               "deny": ["Read(~/.mine)", "Read(~/.a)"]}
+        save(p, data)
+        for _ in range(2):
+            data = load(p)
+            apply_permissions(data, load_permission_list(perms))
+            save(p, data)
+        assert load(p)["permissions"] == {
+            "defaultMode": "auto", "allow": ["Bash(ls)"],
+            "deny": ["Read(~/.mine)", "Read(~/.a)", "Read(~/.b)"]}
+        for bad in ({"list": "block", "rule": "Read(x)"}, {"list": "deny"}):
+            with open(perms, "w") as f:
+                json.dump({"permissions": [bad]}, f)
+            try:
+                load_permission_list(perms)
+            except SystemExit:
+                pass
+            else:
+                raise AssertionError("malformed permission list was accepted")
         # a malformed list is refused before the settings file is touched
         with open(lst, "w") as f:
             json.dump({"hooks": [{"event": "Stop"}]}, f)
@@ -188,13 +246,19 @@ def main():
     h.add_argument("--matcher")
     a = sub.add_parser("apply-hooks")
     a.add_argument("hooks_json", help="a declared hook list (see module docstring)")
+    r = sub.add_parser("apply-permissions")
+    r.add_argument("permissions_json", help="a declared rule list (see module docstring)")
     args = ap.parse_args()
 
     if args.selftest:
         return selftest()
     if not args.file or not args.op:
         ap.error("--file and an operation are required")
-    hooks = load_hook_list(args.hooks_json) if args.op == "apply-hooks" else None
+    # read the declared list first: a malformed one exits before the settings are loaded
+    if args.op == "apply-hooks":
+        hooks = load_hook_list(args.hooks_json)
+    elif args.op == "apply-permissions":
+        rules = load_permission_list(args.permissions_json)
     data = load(args.file)
     if args.op == "set":
         try:
@@ -204,8 +268,10 @@ def main():
         set_key(data, args.key, value)
     elif args.op == "add-hook":
         add_hook(data, args.event, args.command, args.matcher)
-    else:
+    elif args.op == "apply-hooks":
         apply_hooks(data, hooks)
+    else:
+        apply_permissions(data, rules)
     save(args.file, data)
 
 

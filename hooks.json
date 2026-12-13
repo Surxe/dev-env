@@ -4,6 +4,12 @@
       "event": "SessionStart",
       "why": "Inject the live hostname at session start so the model detects the active box directly; the active-box memory maps it to the box name.",
       "command": "printf '{\"hookSpecificOutput\":{\"hookEventName\":\"SessionStart\",\"additionalContext\":\"Active hostname: %s\"}}\\n' \"$(hostname)\""
+    },
+    {
+      "event": "PreToolUse",
+      "matcher": "Bash|Read|Grep",
+      "why": "Block shell commands and file reads that would print a secret (WRFrontiersDB ADR-0022, decision 4). Naming Bash also covers Monitor commands. Run directly, not via python3: a missing script must not block every command (see the script's docstring).",
+      "command": "\"$HOME/.agents/hooks/secrets-guard.py\""
     }
   ]
 }
