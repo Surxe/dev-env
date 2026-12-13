@@ -76,6 +76,9 @@ repo_boxes() {   # repo name -> boxes it deploys to (space-separated)
     # — the deploy is the git pull (+ venv sync); the units run the fresh code on
     # their next tick.
     steam-price-tracker)              echo "server" ;;
+    # Every WRF app (apps/: Exporter, Parser, Orchestrator, Site, bot, News-Scraper);
+    # the separate repositories below stay until they are archived.
+    WRFrontiersDB)                    echo "server" ;;
     WRFrontiersDB-Data)               echo "server" ;;
     WRFrontiersDB-Orchestrator)       echo "server" ;;
     WRFrontiersDB-Parser)             echo "server" ;;
@@ -105,19 +108,24 @@ repo_install() { # repo name -> install command (server form; host repos need ro
     # Refreshes the editable venv (pyproject, so no requirements.txt sync) and
     # restarts the bot; a pull alone leaves the running bot on the old code.
     WRFrontiersDB-Discord-Bot) echo "sudo -n /srv/dev/repos/home-server/wrf-discord-bot/install.sh" ;;
+    # A venv per Python app (there is no root .venv for the generic sync), the
+    # Site's deps and Data links; then the bot installer, which restarts the bot
+    # on the new code.
+    WRFrontiersDB)  echo "/srv/dev/repos/WRFrontiersDB/tools/setup.sh && sudo -n /srv/dev/repos/home-server/wrf-discord-bot/install.sh" ;;
     *)              echo "" ;;
   esac
 }
 repo_pipeline() { # repo name -> 1 if wrf-orchestrator@ runs its checkout (don't pull mid-run)
   case "$1" in
-    WRFrontiersDB-Orchestrator|WRFrontiersDB-Parser|WRFrontiersDB-Site|WRFrontiersDB-Data|WRFrontiers-Exporter) echo 1 ;;
+    WRFrontiersDB|WRFrontiersDB-Orchestrator|WRFrontiersDB-Parser|WRFrontiersDB-Site|WRFrontiersDB-Data|WRFrontiers-Exporter) echo 1 ;;
     *) echo 0 ;;
   esac
 }
 
 repo_submodules() { # repo name -> submodule paths to keep at the recorded commit
-                    # (space-separated). Both vendor WRFrontiersDB-Design.
+                    # (space-separated). All vendor WRFrontiersDB-Design.
   case "$1" in
+    WRFrontiersDB)                    echo "apps/site/vendor/wrf-design" ;;
     WRFrontiersDB-Site)               echo "vendor/wrf-design" ;;
     WRFrontiers-Discount-Visualizer)  echo "src/frontend/vendor/wrf-design" ;;
     *)                                echo "" ;;
