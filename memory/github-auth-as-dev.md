@@ -23,5 +23,8 @@ tok=$(sed -n 's#.*://[^:]*:\([^@]*\)@.*#\1#p' ~/.git-credentials)
 printf '%s' "$tok" | gh auth login --with-token
 ```
 
+The secrets guard (`hooks/secrets-guard.py` in dev-env) blocks agents from reading that
+file, so do not run this yourself: give Ethan the command to run with the `!` prefix.
+
 The git `credential.helper=store` (`~/.git-credentials`) is unchanged and still
 handles plain `git push`/`pull`.

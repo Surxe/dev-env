@@ -47,12 +47,15 @@ never report one as synced or skipped except by reading the script's output.
 
 `gh` is persistently authenticated for `dev` as `Surxe-dev` (via
 `~/.config/gh/hosts.yml`), so call `gh` directly — no `GH_TOKEN`. If a `gh` call
-fails with an auth error, re-persist from the git credential store:
+fails with an auth error, it is re-persisted from the git credential store:
 
 ```
 tok=$(sed -n 's#.*://[^:]*:\([^@]*\)@.*#\1#p' ~/.git-credentials)
 printf '%s' "$tok" | gh auth login --with-token
 ```
+
+The secrets guard (`hooks/secrets-guard.py` in dev-env) blocks agents from reading that
+file, so do not run this yourself: give Ethan the command to run with the `!` prefix.
 
 If the token is empty or login still fails, stop and tell Ethan.
 

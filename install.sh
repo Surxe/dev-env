@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 #
 # install.sh — deploy the shared dev-env layer (portable skills, the cc/ds
-# launchers, dev's git identity, the statusline, declared Claude hooks, and
-# universal memories) into dev's neutral `~/.agents` area on THIS box, then
+# launchers, dev's git identity, the statusline, declared Claude hooks and
+# permission rules, and universal memories) into dev's neutral `~/.agents` area on THIS box, then
 # symlink the Claude-specific paths into `~/.claude`. The DeepSeek Harness reads skills from ~/.agents/skills
 # natively and memory through the `memory-standard` plugin (deploy_dsh). The
 # shared slice lives here once; each box gets it by running this script,
@@ -77,6 +77,8 @@ render_tree "$HERE/bashrc.d" "$STAGE/bashrc.d"
 render_tree "$HERE/bin"      "$STAGE/bin"
 [ -f "$HERE/statusline.py" ] && _render_file "$HERE/statusline.py" "$STAGE/statusline.py"
 [ -f "$HERE/hooks.json" ]    && _render_file "$HERE/hooks.json"    "$STAGE/hooks.json"
+[ -f "$HERE/permissions.json" ] && _render_file "$HERE/permissions.json" "$STAGE/permissions.json"
+render_tree "$HERE/hooks"    "$STAGE/hooks"
 [ -d "$HERE/dsh" ] && render_tree "$HERE/dsh" "$STAGE/dsh"
 
 deploy_skills        "$STAGE/skills"
@@ -85,7 +87,8 @@ deploy_bashrc        "$STAGE/bashrc.d"
 deploy_bin           "$STAGE/bin"
 deploy_gitconfig
 deploy_statusline    "$STAGE/statusline.py"
-deploy_hooks         "$STAGE/hooks.json"
+deploy_hooks         "$STAGE/hooks.json" "$STAGE/hooks"
+deploy_permissions   "$STAGE/permissions.json"
 deploy_session_retention
 deploy_dsh
 deploy_dsh_statusbar "$STAGE/dsh"

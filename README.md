@@ -41,6 +41,20 @@ before; `dev-env` owns only the shared slice.
   it to the box). Adding a shared hook is an entry here, not a new deploy function.
   Repos that own their own hooks declare them the same way in their own `hooks.json`
   (e.g. claude-tts's `Stop` hook, applied by my-system's installer).
+- `hooks/` — the scripts that `hooks.json` runs, copied to `~/.agents/hooks`.
+  `secrets-guard.py` is a `PreToolUse` hook that blocks shell commands and file reads
+  which would print a secret by accident: reading a secret location, printing the environment,
+  `docker inspect`, `docker compose config`, `systemctl show`. It is a tripwire, not a
+  wall, and must let harmless work through, so a change to it needs a case for what is
+  allowed as well as for what is blocked: `python3 tests/test_secrets_guard.py`. It covers
+  Claude Code only, not the DeepSeek Harness. Decision and limits: WRFrontiersDB ADR-0022.
+- `permissions.json` — the **declared list of shared permission rules**, applied by
+  `deploy_permissions` (`apply-permissions`), additive like the hooks. Currently the deny
+  rules for the machine-wide secret locations. Claude Code applies a `Read` rule to Bash
+  file commands too, so a rule also blocks a harmless `ls -l` or `stat` of that file; that
+  is why `.env` files are covered by the hook alone. A new location goes in `SECRET_PATHS`
+  in the hook, and here only if that cost is acceptable; a test fails if a path denied here
+  is not blocked there.
 - Session retention: `install.sh` sets `cleanupPeriodDays: 180` in `settings.json`
   (Claude Code's default is 30), so session transcripts are kept for 180 days before
   age-based cleanup removes them.
@@ -116,11 +130,11 @@ engine renders placeholders before copying and **fails loudly on any unresolved
 
 `lib/deploy-claude.sh` is the reusable, sourced engine (`render_tree`, `deploy_skills`,
 `deploy_memory`, `deploy_dsh_memory`, `deploy_dsh`, `deploy_bashrc`,
-`deploy_gitconfig`, `deploy_statusline`, `deploy_hooks`, plus the `_ensure_symlink` helper that
+`deploy_gitconfig`, `deploy_statusline`, `deploy_hooks`, `deploy_permissions`, plus the `_ensure_symlink` helper that
 wires `~/.claude` onto the neutral `~/.agents` root). It generalizes the dev-tier
 installers that lived in `my-system/users/installers/`. `lib/claude-settings.py`
 is the merge-only `settings.json` editor every installer shares (`set`, `add-hook`,
-`apply-hooks`; `--selftest`). `lib/memory-standard.py` renders Claude-format memory notes into the `memory-standard` (mm) layout the
+`apply-hooks`, `apply-permissions`; `--selftest`). `lib/memory-standard.py` renders Claude-format memory notes into the `memory-standard` (mm) layout the
 DeepSeek Harness plugin reads. Set `DEVENV_HOME_OVERRIDE` to redirect all writes to
 a throwaway tree for testing.
 
