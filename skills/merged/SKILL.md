@@ -2,8 +2,8 @@
 name: merged
 description: >-
   Post-merge cleanup after a /pr is merged on GitHub. Run once Ethan has merged
-  the PR: closes the initiating todo, switches the local checkout back to the
-  default branch, fetches and pulls, deletes the now-merged local feature
+  the PR: closes the initiating todo, switches the local checkout to the
+  branch the PR merged into, fetches and pulls, deletes the now-merged local feature
   branch, and syncs a merged box repo to the other box (pull over SSH; run
   install.sh on the server only). Merge-gated and idempotent. Use whenever the
   user runs /merged or asks to clean up after a PR merged.
@@ -89,12 +89,15 @@ skipped. Do not break it into separate `git`/`gh`/`sync-box.sh` calls.
 ~/.agents/skills/merged/merged.sh /srv/dev/repos/<repo> [/srv/dev/repos/<repo2> ...]
 ```
 
-Per repo it switches to the default branch, fetches/pulls, and deletes the
+Per repo it switches to the PR's base branch (often the default branch, but it
+can be a project branch such as `movement-v1`), fetches/pulls, and deletes the
 feature branch only when GitHub reports its PR `MERGED` (`-D`, so squash merges
-work); a repo already on its default branch is just pulled. Then it **always**
-runs `sync-box.sh` for that repo — including the already-on-default case. Each
-repo prints its own `RESULT:`/`STOP:` lines, and the run ends with a `SUMMARY:`
-line; the exit code is non-zero if any repo hit a `STOP:`.
+work); a repo already on its default branch, or on a base that PRs have merged
+into, is just pulled. Then it **always** runs `sync-box.sh` for that repo —
+including the already-on-default case; the other box always gets its default
+branch, whatever the PR's base. Each repo prints its own `RESULT:`/`STOP:`
+lines, and the run ends with a `SUMMARY:` line; the exit code is non-zero if
+any repo hit a `STOP:`.
 
 On any `STOP:` line, **halt and tell Ethan** what it says — don't delete
 anything, retry, or improvise around it (e.g. a server clone on a feature branch
@@ -104,6 +107,6 @@ or with local edits is reported, not fixed).
 
 Briefly state what happened per repo, reading off `merged.sh`'s `RESULT:`/`STOP:`
 lines (quote the sync line as printed):
-todo closed (with id) if any, now on the default branch, feature branch deleted,
+todo closed (with id) if any, now on which branch (the PR's base), feature branch deleted,
 tree up to date, and any cross-box sync done or skipped. If a `STOP:` appeared
 at any step, report it and halt. No emojis.
