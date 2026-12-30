@@ -17,19 +17,32 @@
 #      it (its base is usually open in the main checkout, and git refuses to open a
 #      branch twice): see remove_worktree. It STOPs, removing nothing, if the
 #      worktree holds work. Only the worktree the script was run on, never others.
+#      Ignored files that are not known build output get a CHECK instead: they are
+#      listed with a key, and the caller looks at them and runs again with that key.
 #   2. cross-box sync: ALWAYS run sync-box.sh (sibling of this file) after a
 #      successful cleanup, including the already-on-default case. It deploys the
 #      other box's default branch, whatever the PR's base was. Whether a repo
 #      is a box repo is decided only by sync-box.sh, never by the caller.
 #
-# Usage:  merged.sh [<repo-dir>...]
-# Prints per-repo RESULT:/STOP: lines and a final SUMMARY line. Exits non-zero if
-# any repo hit a STOP.
+# Usage:  merged.sh [--ignored-ok <key>]... [<repo-dir>...]
+#   --ignored-ok  the key of a CHECK: "I looked at these ignored files; they can go".
+#                 It stops matching when any of the files changes.
+# Prints per-repo RESULT:/STOP:/CHECK: lines and a final SUMMARY line. Exits
+# non-zero if any repo hit a STOP or a CHECK.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SYNC="$HERE/sync-box.sh"
 
+ignored_ok=" "
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --ignored-ok) [ $# -ge 2 ] || { echo "STOP: --ignored-ok needs a key"; exit 2; }
+      ignored_ok+="$2 "; shift 2 ;;
+    -*) echo "STOP: unknown option $1"; exit 2 ;;
+    *) break ;;
+  esac
+done
 [ $# -gt 0 ] || set -- "$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
 
 sync_submodules() { # run in the repo dir after a pull; prints "note:" lines, never fails
@@ -63,10 +76,11 @@ leftover() { # <dir> <status code> <path>: may this path go with its worktree?
     case "$(basename "$3")" in node_modules|WRFrontiersDB-Data) return 0 ;; esac
   fi
   [ "$2" = '!!' ] || return 1
-  # Rebuildable output. The trailing slash limits these to directories.
+  # Rebuildable output, so common that nobody has to look at it. The trailing
+  # slash limits these to directories.
   case "/$3" in
     */.venv/*|*.egg-info/*) return 0 ;;
-    */.astro/*|*/__pycache__/*|*/.pytest_cache/*|*/public/slug_map.json) return 0 ;;
+    */.astro/*|*/__pycache__/*|*/.pytest_cache/*|*/.ruff_cache/*|*/public/slug_map.json) return 0 ;;
   esac
   return 1
 }
@@ -75,7 +89,7 @@ held_work() { # <checkout>: print whatever would be lost with it; no output = no
   local dir="$1" out line path recorded
   # Ignored files count too: `git worktree remove` deletes them without asking.
   # A failing status looks like a clean one, so its exit code decides.
-  if ! out=$(git -C "$dir" status --porcelain --untracked-files=all --ignored=matching \
+  if ! out=$(git -C "$dir" -c core.quotePath=false status --porcelain --untracked-files=all --ignored=matching \
       --no-renames --ignore-submodules=none 2>&1); then
     echo "git status failed in $dir: $out"
     return
@@ -102,8 +116,43 @@ held_work() { # <checkout>: print whatever would be lost with it; no output = no
   done < <(cd "$dir" && find . -mindepth 2 -name .git -prune -printf '%P\n')
 }
 
+ignored_path() { # <held_work "!!" line>: its path in the worktree
+  local line="$1" dir=""
+  while [[ "$line" == "in submodule "* ]]; do
+    line="${line#in submodule }"
+    dir+="${line%%: *}/"
+    line="${line#*: }"
+  done
+  line="${line#'!! '}"
+  # git puts a name with a space in quotes. One it also escapes stays as it is.
+  case "$line" in *\\*) ;; \"*\") line="${line#\"}"; line="${line%\"}" ;; esac
+  printf '%s' "$dir$line"
+}
+
+check_ignored() { # <worktree> <ignored lines>: 0 if the caller approved exactly these
+  local wt="$1" line path key files
+  while IFS= read -r line; do
+    path="$wt/$(ignored_path "$line")"
+    # Not found: a name with quotes or control characters, which git escapes.
+    [ -e "$path" ] || [ -L "$path" ] \
+      || { echo "STOP: cannot check the ignored file $line in $wt. Nothing removed."; return 1; }
+  done <<<"$2"
+  key=$(while IFS= read -r line; do
+      find "$wt/$(ignored_path "$line")" -printf '%p %y %s %T@ %l\n' 2>&1
+    done <<<"$2" | LC_ALL=C sort | sha256sum | cut -c1-12)
+  [[ "$ignored_ok" != *" $key "* ]] || return 0
+  echo "CHECK: removing worktree $wt also deletes these ignored files. Nothing removed yet:"
+  while IFS= read -r line; do
+    path="$wt/$(ignored_path "$line")"
+    files=$(find "$path" ! -type d 2>/dev/null | wc -l)
+    echo "  ${line/'!! '/} ($files file(s), $(du -sh "$path" 2>/dev/null | cut -f1))"
+  done <<<"$2"
+  echo "CHECK: look at them. If they can all go, run again with: --ignored-ok $key $wt"
+  return 1
+}
+
 remove_worktree() { # <worktree> <main checkout> <branch> <base> <PR head>
-  local wt="$1" main="$2" branch="$3" base="$4" head="$5" held open
+  local wt="$1" main="$2" branch="$3" base="$4" head="$5" held ignored open
   # Squash merges leave the branch out of the base's history, so compare with the
   # commit the PR was merged at. Being behind it is fine.
   if [ "$(git rev-parse HEAD)" != "$head" ]; then
@@ -114,12 +163,16 @@ remove_worktree() { # <worktree> <main checkout> <branch> <base> <PR head>
     fi
   fi
   held=$(held_work "$wt")
+  ignored=$(grep -E '^(in submodule [^:]+: )*!! ' <<<"$held")
+  held=$(grep -vE '^(in submodule [^:]+: )*!! ' <<<"$held")
   if [ -n "$held" ]; then
     echo "STOP: worktree $wt holds work that removing it would lose. Nothing removed:"
     head -20 <<<"$held" | sed 's/^/  /'
     [ "$(wc -l <<<"$held")" -le 20 ] || echo "  ... $(wc -l <<<"$held") in total"
     return 1
   fi
+
+  [ -z "$ignored" ] || check_ignored "$wt" "$ignored" || return 1
 
   cd "$main" || { echo "STOP: cannot enter the main checkout $main"; return 1; }
   # --force: git otherwise refuses over the leftovers and over submodules, both
@@ -214,7 +267,7 @@ for repo in "$@"; do
 done
 
 if [ "$stops" -gt 0 ]; then
-  echo "SUMMARY: $stops STOP(s) across $# repo(s); see the STOP lines above."
+  echo "SUMMARY: $stops of $# repo(s) not finished; see the STOP/CHECK lines above."
   exit 1
 fi
 echo "SUMMARY: all $# repo(s) cleaned and synced."

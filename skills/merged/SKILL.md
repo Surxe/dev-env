@@ -8,7 +8,7 @@ description: >-
   switching it), and syncs a merged box repo to the other box (pull over SSH; run
   install.sh on the server only). Merge-gated and idempotent. Use whenever the
   user runs /merged or asks to clean up after a PR merged.
-model: haiku
+model: sonnet
 ---
 
 # Post-merge cleanup
@@ -21,10 +21,9 @@ known from conversation — no persisted linkage.
 **Safe to re-run.** Every step is idempotent, and no branch is deleted unless
 GitHub confirms its PR is merged.
 
-This skill is pinned to `haiku` via frontmatter: after the merge gate it is pure
-deterministic plumbing — git cleanup plus the cross-box sync, both script-driven
-with no judgment — so it does not warrant a large model. Keep it that way — if
-you add real decision-making here, revisit the pin.
+This skill is pinned to `sonnet` via frontmatter. Nearly all of it is script-driven
+plumbing, but a `CHECK:` (Step 2) asks for a judgment about files that cannot be
+brought back, so it is not on the smallest model.
 
 ## Cross-box sync
 
@@ -84,7 +83,8 @@ initiating todo is part of what Ethan asked `/merged` to do.)
 
 Cleanup and cross-box sync run as **one script call** covering every repo the
 user named, so the whole skill is a single tool turn and the sync cannot be
-skipped. Do not break it into separate `git`/`gh`/`sync-box.sh` calls.
+skipped. Do not break it into separate `git`/`gh`/`sync-box.sh` calls. Only a `CHECK:` (below)
+takes a second call.
 
 ```bash
 ~/.agents/skills/merged/merged.sh /srv/dev/repos/<repo> [/srv/dev/repos/<repo2> ...]
@@ -99,17 +99,31 @@ into, is just pulled.
 On a **linked worktree** it removes that worktree and its branch instead of
 switching, and leaves the main checkout as it is. Pass the worktree's path, not
 the main checkout's. It refuses with a `STOP:` if the worktree holds anything
-that would be lost: edits, untracked or unknown ignored files, commits that were
-not in the merged PR, a nested checkout. Never clear that by removing the files
-or the worktree yourself. Ignored output that can be rebuilt (`.venv/`,
-`*.egg-info/`, `__pycache__/` and the like) does not count and goes with the
-worktree.
+that would be lost: edits, untracked files, commits that were not in the merged PR,
+a nested checkout. Never clear that by removing the files or the worktree yourself.
+Common build output (`.venv/`, `*.egg-info/`, `__pycache__/` and the like) goes with
+the worktree without a word.
+
+**`CHECK:` — other ignored files.** Nothing was removed yet; the script lists them and
+prints a key. Verify them yourself, without asking Ethan:
+
+1. Look at every entry: `ls -la` the folders, and open files whose name doesn't settle
+   it. Never open one that may hold a secret (`.env`, keys, tokens).
+2. An entry can go if you know that a tool or this session made it and it can be made
+   again: caches, logs, build and test output, empty folders.
+3. If every entry can go, run the script again for that worktree with the printed
+   `--ignored-ok <key>`. The key only fits what was listed: if a file changed since,
+   you get a new `CHECK:`.
+4. If one entry can't — notes, a `.env` or other local config, data, anything a person
+   may have written or that you can't place — stop and ask Ethan about that entry.
+
+Never pass a key without having looked, and say in the report what was deleted.
 
 Then it **always** runs `sync-box.sh` for that repo —
 including the already-on-default case; the other box always gets its default
-branch, whatever the PR's base. Each repo prints its own `RESULT:`/`STOP:`
+branch, whatever the PR's base. Each repo prints its own `RESULT:`/`STOP:`/`CHECK:`
 lines, and the run ends with a `SUMMARY:` line; the exit code is non-zero if
-any repo hit a `STOP:`.
+any repo hit a `STOP:` or a `CHECK:`.
 
 On any `STOP:` line, **halt and tell Ethan** what it says — don't delete
 anything, retry, or improvise around it (e.g. a server clone on a feature branch
@@ -121,6 +135,7 @@ Briefly state what happened per repo, reading off `merged.sh`'s `RESULT:`/`STOP:
 lines (quote the sync line as printed):
 todo closed (with id) if any, now on which branch (the PR's base), feature branch deleted,
 tree up to date (or the worktree removed, with the main checkout's path that the
-script prints: work continues there, since the old folder is gone), and any
+script prints: work continues there, since the old folder is gone; and which ignored
+files you let go after a `CHECK:`), and any
 cross-box sync done or skipped. If a `STOP:` appeared at any step, report it and
 halt. No emojis.
