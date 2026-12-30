@@ -101,7 +101,9 @@ switching, and leaves the main checkout as it is. Pass the worktree's path, not
 the main checkout's. It refuses with a `STOP:` if the worktree holds anything
 that would be lost: edits, untracked or unknown ignored files, commits that were
 not in the merged PR, a nested checkout. Never clear that by removing the files
-or the worktree yourself.
+or the worktree yourself. Ignored output that can be rebuilt (`.venv/`,
+`*.egg-info/`, `__pycache__/` and the like) does not count and goes with the
+worktree.
 
 Then it **always** runs `sync-box.sh` for that repo —
 including the already-on-default case; the other box always gets its default
