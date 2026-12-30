@@ -2,6 +2,7 @@
 how sync-box.sh names the repo."""
 
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -131,8 +132,8 @@ class Worktree(Fixture):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text)
 
-    def run_wt(self, base="main", state="MERGED"):
-        return subprocess.run([str(self.tmp / "merged.sh")], cwd=self.wt,
+    def run_wt(self, base="main", state="MERGED", args=()):
+        return subprocess.run([str(self.tmp / "merged.sh"), *args], cwd=self.wt,
                               env={**self.env, "STUB_PR": f"{state} {base} {self.pr_head}"},
                               capture_output=True, text=True)
 
@@ -144,9 +145,10 @@ class Worktree(Fixture):
         self.assertIn(f"SYNCED {self.repo}\n", result.stdout)
         self.assertIn(f"main checkout: {self.repo}\n", result.stdout)
 
-    def check_kept(self, result, reason):
+    def check_kept(self, result, reason, kind="STOP:"):
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
-        self.assertIn("STOP:", result.stdout)
+        self.assertIn(kind, result.stdout)
+        self.assertNotIn({"STOP:": "CHECK:", "CHECK:": "STOP:"}[kind], result.stdout)
         self.assertIn(reason, result.stdout)
         self.assertNotIn("SYNCED", result.stdout)
         self.assertTrue((self.wt / ".git").exists())
@@ -206,12 +208,53 @@ class Worktree(Fixture):
         self.write(".venv/.gitignore", "*\n")
         self.check_removed(self.run_wt())
 
-    def test_packaging_names_that_are_not_ignored_directories_stop(self):
+    def key(self, result):
+        return re.search(r"--ignored-ok (\w+)", result.stdout)[1]
+
+    def test_ignored_files_go_once_checked(self):
+        for path in ("local.cfg", "personal/notes.md", "personal/caf\u00e9 1.md", "node_modules/a/b"):
+            self.write(path, "mine\n")
+        (self.wt / "personal/link").symlink_to(self.shared)
+        result = self.run_wt()
+        self.check_kept(result, "local.cfg (1 file(s)", "CHECK:")
+        for entry in ("personal/ (3 file(s)", "node_modules/ (1 file(s)"):
+            self.assertIn(entry, result.stdout)
+        self.check_kept(self.run_wt(args=("--ignored-ok", "0" * 12)), "local.cfg", "CHECK:")
+        self.check_removed(self.run_wt(args=("--ignored-ok", self.key(result))))
+        self.assertEqual((self.shared / "keep").read_text(), "shared\n")
+
+    def test_unusual_names(self):
+        self.write(".gitignore", "*.cfg\n")
+        self.git("commit", "-qam", "ignore", cwd=self.wt)
+        self.pr_head = self.git("rev-parse", "wt")
+        self.write("caf\u00e9 1.cfg", "1\n")
+        first = self.run_wt()
+        self.check_kept(first, "(1 file(s)", "CHECK:")
+        self.write("caf\u00e9 1.cfg", "22\n")
+        self.assertNotEqual(self.key(first), self.key(self.run_wt()))
+        self.write('a "b".cfg')
+        self.check_kept(self.run_wt(), "cannot check")
+
+    def test_key_does_not_fit_files_changed_since(self):
+        self.write("personal/notes.md", "old\n")
+        key = self.key(self.run_wt())
+        self.write("personal/notes.md", "newer\n")
+        self.check_kept(self.run_wt(args=("--ignored-ok", key)), "personal/", "CHECK:")
+        self.write("personal/more.md")
+        self.check_kept(self.run_wt(args=("--ignored-ok", key)), "personal/", "CHECK:")
+
+    def test_key_does_not_cover_work(self):
+        self.write("local.cfg")
+        key = self.key(self.run_wt())
+        self.write("new")
+        self.check_kept(self.run_wt(args=("--ignored-ok", key)), "?? new")
+
+    def test_packaging_names_that_are_not_ignored_directories_are_checked(self):
         self.write("pkg.egg-info", "mine\n")
-        self.check_kept(self.run_wt(), "!! pkg.egg-info")
+        self.check_kept(self.run_wt(), "  pkg.egg-info (", "CHECK:")
         (self.wt / "pkg.egg-info").unlink()
         (self.wt / ".venv").symlink_to(self.shared)
-        self.check_kept(self.run_wt(), "!! .venv")
+        self.check_kept(self.run_wt(), "  .venv (", "CHECK:")
         (self.wt / ".venv").unlink()
         self.write(".gitignore", "")
         self.git("commit", "-qam", "ignore nothing", cwd=self.wt)
@@ -222,7 +265,7 @@ class Worktree(Fixture):
                 self.check_kept(self.run_wt(), f"?? {path}")
 
     def test_files_that_would_be_lost_stop(self):
-        for path in ("tracked", "new", "local.cfg", "personal/notes.md", "node_modules/a/b"):
+        for path in ("tracked", "new"):
             with self.subTest(path=path):
                 self.write(path, "mine\n")
                 self.check_kept(self.run_wt(), path.split("/")[0])
@@ -285,7 +328,7 @@ class Worktree(Fixture):
         Path(exclude).parent.mkdir(exist_ok=True)
         Path(exclude).write_text("ignored\n")
         self.write("vendor/design/ignored")
-        self.check_kept(self.run_wt(), "in submodule vendor/design: !! ignored")
+        self.check_kept(self.run_wt(), "in submodule vendor/design: ignored (1 file(s)", "CHECK:")
 
     def test_failing_status_stops(self):
         """A submodule replaced by a link: git status errors, with no output."""
