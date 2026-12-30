@@ -118,7 +118,7 @@ class Worktree(Fixture):
         self.git("worktree", "add", "-q", "-b", "wt", str(self.wt))
         self.write("tracked", "1\n")
         self.write(".gitignore", "node_modules/\nWRFrontiersDB-Data\n.astro/\n"
-                   "public/slug_map.json\n__pycache__/\nlocal.cfg\npersonal/\n")
+                   "public/slug_map.json\n__pycache__/\n.venv\n*.egg-info\nlocal.cfg\npersonal/\n")
         self.git("add", ".", cwd=self.wt)
         self.git("commit", "-qm", "work", cwd=self.wt)
         self.pr_head = self.git("rev-parse", "wt")
@@ -199,6 +199,28 @@ class Worktree(Fixture):
         self.check_removed(self.run_wt())
         self.assertEqual((self.shared / "keep").read_text(), "shared\n")
 
+    def test_python_packaging_leftovers_go(self):
+        for path in (".venv/bin/python", "tools/.venv/pyvenv.cfg", "src/pkg.egg-info/PKG-INFO"):
+            self.write(path)
+        # Newer Pythons' venv ignores itself from inside, like pytest's cache.
+        self.write(".venv/.gitignore", "*\n")
+        self.check_removed(self.run_wt())
+
+    def test_packaging_names_that_are_not_ignored_directories_stop(self):
+        self.write("pkg.egg-info", "mine\n")
+        self.check_kept(self.run_wt(), "!! pkg.egg-info")
+        (self.wt / "pkg.egg-info").unlink()
+        (self.wt / ".venv").symlink_to(self.shared)
+        self.check_kept(self.run_wt(), "!! .venv")
+        (self.wt / ".venv").unlink()
+        self.write(".gitignore", "")
+        self.git("commit", "-qam", "ignore nothing", cwd=self.wt)
+        self.pr_head = self.git("rev-parse", "wt")
+        for path in (".venv/x", "pkg.egg-info/PKG-INFO"):
+            with self.subTest(path=path):
+                self.write(path)
+                self.check_kept(self.run_wt(), f"?? {path}")
+
     def test_files_that_would_be_lost_stop(self):
         for path in ("tracked", "new", "local.cfg", "personal/notes.md", "node_modules/a/b"):
             with self.subTest(path=path):
@@ -226,7 +248,7 @@ class Worktree(Fixture):
         self.check_removed(self.run_wt())
 
     def test_nested_checkout_stops(self):
-        for path in ("WRFrontiersDB-Data", ".astro/deep"):
+        for path in ("WRFrontiersDB-Data", ".astro/deep", ".venv/src/dep"):
             with self.subTest(path=path):
                 nested = self.wt / path
                 self.git("worktree", "add", "-q", "--detach", str(nested))

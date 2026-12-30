@@ -63,7 +63,9 @@ leftover() { # <dir> <status code> <path>: may this path go with its worktree?
     case "$(basename "$3")" in node_modules|WRFrontiersDB-Data) return 0 ;; esac
   fi
   [ "$2" = '!!' ] || return 1
+  # Rebuildable output. The trailing slash limits these to directories.
   case "/$3" in
+    */.venv/*|*.egg-info/*) return 0 ;;
     */.astro/*|*/__pycache__/*|*/.pytest_cache/*|*/public/slug_map.json) return 0 ;;
   esac
   return 1
