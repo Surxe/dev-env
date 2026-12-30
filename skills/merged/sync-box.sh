@@ -20,7 +20,8 @@
 #      workstation (ethan-debian) install is never auto-run — left to Ethan.
 #
 # Usage:  sync-box.sh [<repo>] [--dry-run]
-#   <repo>     path or name of the merged repo (default: git toplevel of cwd).
+#   <repo>     path or name of the merged repo (default: git toplevel of cwd);
+#              a worktree's path means the repo it belongs to.
 #   --dry-run  run the step-1 checks on each other box, print the plan; change nothing.
 #   --list-submodules  print the repo's repo_submodules paths and exit (merged.sh
 #              uses this to keep the same submodules current on THIS box).
@@ -52,8 +53,13 @@ if [ -z "$REPO" ]; then
   [ -n "$REPO" ] || REPO="$(pwd)"
 fi
 # Normalize a directory path to a repo NAME (/srv/dev/repos/<name> -> <name>).
+# A linked worktree (<name>-wt-x) counts as the repo it belongs to: its common
+# git dir is the main checkout's .git.
 if [ -d "$REPO" ]; then
-  REPO="$(basename "$(cd "$REPO" && pwd)")"
+  REPO="$(cd "$REPO" && pwd)"
+  common="$(git -C "$REPO" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
+  [ "$(basename "$common")" != .git ] || REPO="$(dirname "$common")"
+  REPO="$(basename "$REPO")"
 fi
 
 # --- current box, from hostname ---

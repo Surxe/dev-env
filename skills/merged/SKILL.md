@@ -4,7 +4,8 @@ description: >-
   Post-merge cleanup after a /pr is merged on GitHub. Run once Ethan has merged
   the PR: closes the initiating todo, switches the local checkout to the
   branch the PR merged into, fetches and pulls, deletes the now-merged local feature
-  branch, and syncs a merged box repo to the other box (pull over SSH; run
+  branch (run on a linked worktree, it removes that worktree instead of
+  switching it), and syncs a merged box repo to the other box (pull over SSH; run
   install.sh on the server only). Merge-gated and idempotent. Use whenever the
   user runs /merged or asks to clean up after a PR merged.
 model: haiku
@@ -93,7 +94,16 @@ Per repo it switches to the PR's base branch (often the default branch, but it
 can be a project branch such as `movement-v1`), fetches/pulls, and deletes the
 feature branch only when GitHub reports its PR `MERGED` (`-D`, so squash merges
 work); a repo already on its default branch, or on a base that PRs have merged
-into, is just pulled. Then it **always** runs `sync-box.sh` for that repo —
+into, is just pulled.
+
+On a **linked worktree** it removes that worktree and its branch instead of
+switching, and leaves the main checkout as it is. Pass the worktree's path, not
+the main checkout's. It refuses with a `STOP:` if the worktree holds anything
+that would be lost: edits, untracked or unknown ignored files, commits that were
+not in the merged PR, a nested checkout. Never clear that by removing the files
+or the worktree yourself.
+
+Then it **always** runs `sync-box.sh` for that repo —
 including the already-on-default case; the other box always gets its default
 branch, whatever the PR's base. Each repo prints its own `RESULT:`/`STOP:`
 lines, and the run ends with a `SUMMARY:` line; the exit code is non-zero if
@@ -108,5 +118,7 @@ or with local edits is reported, not fixed).
 Briefly state what happened per repo, reading off `merged.sh`'s `RESULT:`/`STOP:`
 lines (quote the sync line as printed):
 todo closed (with id) if any, now on which branch (the PR's base), feature branch deleted,
-tree up to date, and any cross-box sync done or skipped. If a `STOP:` appeared
-at any step, report it and halt. No emojis.
+tree up to date (or the worktree removed, with the main checkout's path that the
+script prints: work continues there, since the old folder is gone), and any
+cross-box sync done or skipped. If a `STOP:` appeared at any step, report it and
+halt. No emojis.

@@ -1,4 +1,5 @@
-"""merged.sh against throwaway repos, with stub `gh` and `sync-box.sh`."""
+"""merged.sh against throwaway repos, with stub `gh` and `sync-box.sh`; and
+how sync-box.sh names the repo."""
 
 import os
 import shutil
@@ -7,7 +8,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-SCRIPT = Path(__file__).resolve().parent.parent / "skills/merged/merged.sh"
+SKILL = Path(__file__).resolve().parent.parent / "skills/merged"
+SCRIPT = SKILL / "merged.sh"
 
 GH = """#!/usr/bin/env bash
 case "$1 $2" in
@@ -20,7 +22,7 @@ SYNC = """#!/usr/bin/env bash
 """
 
 
-class Merged(unittest.TestCase):
+class Fixture(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.tmp)
@@ -73,6 +75,8 @@ class Merged(unittest.TestCase):
         self.assertEqual(bool(self.git("branch", "--list", "feat")), feat_kept)
         self.assertIn("SYNCED", result.stdout)
 
+
+class Merged(Fixture):
     def test_default_base(self):
         head = self.advance("main")
         self.check(self.run_script("MERGED main"), "main", head)
@@ -101,6 +105,206 @@ class Merged(unittest.TestCase):
                 self.assertIn("STOP:", result.stdout)
                 self.assertNotIn("SYNCED", result.stdout)
                 self.assertEqual(self.git("branch", "--show-current"), "feat")
+
+
+class Worktree(Fixture):
+    """merged.sh run inside a linked worktree on the PR's branch, `wt`."""
+
+    def setUp(self):
+        super().setUp()
+        self.git("switch", "-q", "main")
+        self.git("branch", "-qD", "feat")
+        self.wt = self.tmp / "clone-wt"
+        self.git("worktree", "add", "-q", "-b", "wt", str(self.wt))
+        self.write("tracked", "1\n")
+        self.write(".gitignore", "node_modules/\nWRFrontiersDB-Data\n.astro/\n"
+                   "public/slug_map.json\n__pycache__/\nlocal.cfg\npersonal/\n")
+        self.git("add", ".", cwd=self.wt)
+        self.git("commit", "-qm", "work", cwd=self.wt)
+        self.pr_head = self.git("rev-parse", "wt")
+        self.shared = self.tmp / "shared"
+        self.shared.mkdir()
+        (self.shared / "keep").write_text("shared\n")
+
+    def write(self, path, text="x\n"):
+        path = self.wt / path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+
+    def run_wt(self, base="main", state="MERGED"):
+        return subprocess.run([str(self.tmp / "merged.sh")], cwd=self.wt,
+                              env={**self.env, "STUB_PR": f"{state} {base} {self.pr_head}"},
+                              capture_output=True, text=True)
+
+    def check_removed(self, result):
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertFalse(self.wt.exists())
+        self.assertEqual(self.git("branch", "--list", "wt"), "")
+        self.assertNotIn("clone-wt", self.git("worktree", "list"))
+        self.assertIn(f"SYNCED {self.repo}\n", result.stdout)
+        self.assertIn(f"main checkout: {self.repo}\n", result.stdout)
+
+    def check_kept(self, result, reason):
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("STOP:", result.stdout)
+        self.assertIn(reason, result.stdout)
+        self.assertNotIn("SYNCED", result.stdout)
+        self.assertTrue((self.wt / ".git").exists())
+        self.assertNotEqual(self.git("branch", "--list", "wt"), "")
+
+    def test_base_open_in_main_checkout(self):
+        self.advance("main")
+        before = self.git("rev-parse", "main")
+        result = self.run_wt()
+        self.check_removed(result)
+        self.assertIn("main is checked out in", result.stdout)
+        self.assertEqual(self.git("rev-parse", "main"), before)
+        self.assertEqual(self.git("branch", "--show-current"), "main")
+
+    def test_base_open_nowhere_is_fast_forwarded(self):
+        self.git("branch", "-q", "project", "origin/project")
+        head = self.advance("project")
+        self.check_removed(self.run_wt("project"))
+        self.assertEqual(self.git("rev-parse", "project"), head)
+
+    def test_diverged_base_is_left(self):
+        self.git("branch", "-q", "project", self.pr_head)
+        self.advance("project")
+        result = self.run_wt("project")
+        self.check_removed(result)
+        self.assertIn("could not be fast-forwarded", result.stdout)
+        self.assertEqual(self.git("rev-parse", "project"), self.pr_head)
+
+    def test_failed_sync_prints_the_retry(self):
+        (self.tmp / "sync-box.sh").write_text("#!/bin/sh\necho 'STOP: no sync'; exit 1\n")
+        result = self.run_wt()
+        self.assertEqual(result.returncode, 1)
+        self.assertFalse(self.wt.exists())
+        self.assertIn(f"retry only the sync: {self.tmp}/sync-box.sh {self.repo}\n", result.stdout)
+
+    def test_other_worktrees_stay(self):
+        other = self.tmp / "clone-other"
+        self.git("worktree", "add", "-q", "-b", "elsewhere", str(other))
+        self.check_removed(self.run_wt())
+        self.assertTrue((other / ".git").exists())
+
+    def test_known_leftovers_go_and_link_targets_survive(self):
+        for path in (".astro/types.d.ts", "public/slug_map.json", "src/__pycache__/a.pyc"):
+            self.write(path)
+        # pytest ignores its own cache from inside it.
+        self.write(".pytest_cache/.gitignore", "*\n")
+        self.write(".pytest_cache/v/x")
+        for link in ("node_modules", "WRFrontiersDB-Data"):
+            (self.wt / link).symlink_to(self.shared)
+        self.check_removed(self.run_wt())
+        self.assertEqual((self.shared / "keep").read_text(), "shared\n")
+
+    def test_files_that_would_be_lost_stop(self):
+        for path in ("tracked", "new", "local.cfg", "personal/notes.md", "node_modules/a/b"):
+            with self.subTest(path=path):
+                self.write(path, "mine\n")
+                self.check_kept(self.run_wt(), path.split("/")[0])
+                self.assertEqual((self.wt / path).read_text(), "mine\n")
+                self.git("checkout", "-q", ".", cwd=self.wt)
+                self.git("clean", "-qfdx", cwd=self.wt)
+
+    def test_staged_file_stops(self):
+        self.write("staged")
+        self.git("add", "staged", cwd=self.wt)
+        self.check_kept(self.run_wt(), "staged")
+
+    def test_unknown_link_stops(self):
+        (self.wt / "mine").symlink_to(self.shared)
+        self.check_kept(self.run_wt(), "mine")
+
+    def test_commit_after_the_pr_stops(self):
+        self.git("commit", "-q", "--allow-empty", "-m", "later", cwd=self.wt)
+        self.check_kept(self.run_wt(), "not in the merged PR")
+
+    def test_behind_the_pr_is_fine(self):
+        self.git("reset", "-q", "--hard", "HEAD~1", cwd=self.wt)
+        self.check_removed(self.run_wt())
+
+    def test_nested_checkout_stops(self):
+        for path in ("WRFrontiersDB-Data", ".astro/deep"):
+            with self.subTest(path=path):
+                nested = self.wt / path
+                self.git("worktree", "add", "-q", "--detach", str(nested))
+                self.check_kept(self.run_wt(), f"nested checkout: {path}")
+                self.git("worktree", "remove", "--force", str(nested))
+
+    def test_locked_worktree_stops(self):
+        self.git("worktree", "lock", str(self.wt))
+        self.check_kept(self.run_wt(), "could not remove")
+
+    def test_unmerged_stops(self):
+        self.check_kept(self.run_wt(state="OPEN"), "need MERGED")
+
+    def add_submodule(self):
+        self.git("-c", "protocol.file.allow=always", "submodule", "--quiet", "add",
+                 str(self.tmp / "origin.git"), "vendor/design", cwd=self.wt)
+        self.git("commit", "-qm", "submodule", cwd=self.wt)
+        self.pr_head = self.git("rev-parse", "wt")
+        return self.wt / "vendor/design"
+
+    def test_clean_submodule_goes(self):
+        self.add_submodule()
+        self.check_removed(self.run_wt())
+
+    def test_submodule_work_stops(self):
+        sub = self.add_submodule()
+        self.git("switch", "-qc", "mine", cwd=sub)
+        self.git("commit", "-q", "--allow-empty", "-m", "mine", cwd=sub)
+        self.git("switch", "-q", "main", cwd=sub)
+        self.check_kept(self.run_wt(), "on no remote")
+        self.git("branch", "-qD", "mine", cwd=sub)
+        exclude = self.git("rev-parse", "--path-format=absolute", "--git-path",
+                           "info/exclude", cwd=sub)
+        Path(exclude).parent.mkdir(exist_ok=True)
+        Path(exclude).write_text("ignored\n")
+        self.write("vendor/design/ignored")
+        self.check_kept(self.run_wt(), "in submodule vendor/design: !! ignored")
+
+    def test_failing_status_stops(self):
+        """A submodule replaced by a link: git status errors, with no output."""
+        sub = self.add_submodule()
+        shutil.rmtree(sub)
+        sub.symlink_to(self.shared)
+        self.check_kept(self.run_wt(), "git status failed")
+
+
+class RepoName(unittest.TestCase):
+    """--list-submodules answers by repo name, and touches no other box."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp)
+        (self.tmp / "hostname").write_text("#!/bin/sh\necho ethan-debian\n")
+        (self.tmp / "hostname").chmod(0o755)
+        self.env = {**os.environ, "PATH": f"{self.tmp}:{os.environ['PATH']}"}
+        self.repo = self.tmp / "WRFrontiersDB"
+        self.worktree = self.tmp / "WRFrontiersDB-wt-x"
+        git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+        for args in (["init", "-q", self.repo],
+                     ["-C", self.repo, "commit", "-q", "--allow-empty", "-m", "start"],
+                     ["-C", self.repo, "worktree", "add", "-q", self.worktree]):
+            subprocess.run([*git, *args], check=True, capture_output=True)
+
+    def submodules(self, *args, cwd=None):
+        return subprocess.run([str(SKILL / "sync-box.sh"), "--list-submodules", *args],
+                              cwd=cwd or self.tmp, env=self.env, check=True,
+                              capture_output=True, text=True).stdout.strip()
+
+    def test_worktree_is_its_repo(self):
+        for args, cwd in (([str(self.repo)], None), ([str(self.worktree)], None),
+                          ([], self.worktree), (["WRFrontiersDB"], None)):
+            with self.subTest(args=args, cwd=cwd):
+                self.assertEqual(self.submodules(*args, cwd=cwd), "apps/site/vendor/wrf-design")
+
+    def test_other_directories_keep_their_name(self):
+        plain = self.tmp / "plain"
+        plain.mkdir()
+        self.assertEqual(self.submodules(str(plain)), "")
 
 
 if __name__ == "__main__":
