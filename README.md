@@ -22,7 +22,7 @@ before; `dev-env` owns only the shared slice.
 
 ## What's shared here
 
-- `skills/` — `pr`, `merged`, `brainstorm`. Installed to `~/.agents/skills`, which
+- `skills/` — `pr`, `brainstorm`. Installed to `~/.agents/skills`, which
   both Claude Code (via a `~/.claude/skills` symlink) and the DeepSeek Harness
   (native `user-agents` root) read.
 - `bashrc.d/10-agents.sh` — the `cc` launcher (Claude) + the `ds` launcher
@@ -33,6 +33,7 @@ before; `dev-env` owns only the shared slice.
   above) and runnable by name on both boxes. Currently `wrf-pull`: fast-forward-pulls
   every `WRF*` repo under `/srv/dev/repos` that is on its default branch, and
   explicitly WARNs about any that are on another branch (or aren't pullable).
+  `sync-box.sh` brings the other box up to date after a merge; the agent office runs it.
 - `statusline.py` — the Claude status line (wired into `settings.json`).
 - `hooks.json` — the **declared list of shared Claude Code hooks**, applied to
   `settings.json` by `deploy_hooks` (`lib/claude-settings.py apply-hooks`): additive
@@ -147,6 +148,4 @@ checkout (feature branch, detached HEAD) as-is.
 
 ## Prerequisites on a consuming box
 
-`pr`/`merged` depend on cross-repo tools that must be present for the skills to work:
-`gh` authenticated as `dev`, a `dev` git identity (this engine sets it), and the
-`todo` CLI on `PATH`.
+`pr` depends on `gh` authenticated as `dev` and a `dev` git identity (this engine sets it).

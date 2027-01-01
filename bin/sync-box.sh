@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 #
-# sync-box.sh — cross-box sync for the /merged skill.
+# sync-box.sh — bring the other box up to date after a merge.
 #
-# After /merged cleans a box repo locally, the same change must land on every
-# OTHER box that repo deploys to (sibling clones under /srv/dev/repos). For each
+# The agent office (agent-harness-3d) runs this once a worker's pull request is merged.
+# It can also be run by hand. A merged change must land on every OTHER box that repo deploys to (sibling clones under /srv/dev/repos). For each
 # such box this script, over SSH:
 #   1. checks the clone is safe to deploy into: it exists, is on its DEFAULT
 #      branch (origin/HEAD), has no tracked changes, and (WRF pipeline repos) no
@@ -23,8 +23,7 @@
 #   <repo>     path or name of the merged repo (default: git toplevel of cwd);
 #              a worktree's path means the repo it belongs to.
 #   --dry-run  run the step-1 checks on each other box, print the plan; change nothing.
-#   --list-submodules  print the repo's repo_submodules paths and exit (merged.sh
-#              uses this to keep the same submodules current on THIS box).
+#   --list-submodules  print the repo's repo_submodules paths and exit; touches no box.
 #
 # Data-driven: the case tables below (repo -> boxes, box -> ssh host,
 # repo -> install command, repo -> pipeline guard, repo -> submodules) are the
@@ -45,6 +44,8 @@ for a in "$@"; do
   case "$a" in
     --dry-run) DRY=1 ;;
     --list-submodules) LIST_SUBS=1 ;;
+    # Never take a mistyped option for a real sync.
+    -*) echo "STOP: unknown option $a"; exit 2 ;;
     *) REPO="$a" ;;
   esac
 done
