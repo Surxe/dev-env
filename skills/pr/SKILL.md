@@ -100,7 +100,6 @@ Report the PR URL back to the user.
 
 ## After the PR merges
 
-Once Ethan has merged the PR, the local cleanup is handled by the **`/merged`**
-skill — it closes the initiating todo (if any), switches back to the default
-branch, fetches/pulls, and deletes the local feature branch. Point Ethan at
-`/merged` rather than doing the cleanup ad hoc here.
+Nothing to do here. The agent office notices the merge, updates the main checkout, syncs the
+other box and removes the worktree. A todo that the PR fully closes is named in the PR body
+on a line of its own, `Closes-todo: t-0279`, and is closed on merge.

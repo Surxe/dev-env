@@ -103,7 +103,8 @@ render_tree(){   # $1 = src dir, $2 = stage dir — render every file, preserve 
 #     (the neutral root), honoring EXCLUDE, then symlink ~/.claude/skills to it.
 #     The DeepSeek Harness scans ~/.agents/skills natively (user-agents root), so
 #     one copy serves both agents. Additive like the machine-repo installers:
-#     refreshes/adds, does not prune skills removed from the repo. ---
+#     refreshes/adds, does not prune skills removed from the repo, except RETIRED. ---
+RETIRED_SKILLS="merged"   # the agent office does this now
 deploy_skills(){   # $1 = staged skills dir
     local src="$1" dst="$AGENTS_DIR/skills" d name
     [ -d "$src" ] || { say "skills: nothing to deploy"; return 0; }
@@ -114,6 +115,11 @@ deploy_skills(){   # $1 = staged skills dir
         _excluded "$name" && { say "skills: EXCLUDE $name"; continue; }
         cp -a "$d." "$dst/$name/"
         say "skill -> $dst/$name"
+    done
+    for name in $RETIRED_SKILLS; do
+        [ -d "$dst/$name" ] || continue
+        rm -rf "${dst:?}/$name"
+        say "skill retired: $dst/$name"
     done
     _ensure_symlink "$dst" "$CLAUDE_DIR/skills"
 }
