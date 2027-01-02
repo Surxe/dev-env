@@ -34,7 +34,11 @@ Ethan runs agents as `dev` on two boxes: the **workstation** (`ethan-debian`) an
 - **Working rules on every box:**
   - No secrets in repos — document only where they live. Don't touch SSH keys,
     passwords, or SMTP/API tokens.
-  - Commit/push only when asked; branch off the default branch for changes.
+  - Before your first edit in a repo, make or enter a worktree
+    (`<repo>/.claude/worktrees/<name>`), branched off the up-to-date default branch. Use
+    one per independent change, and give each subagent that edits its own or tell it which
+    to use. Leave the main checkout on its default branch and clean.
+  - Commit/push only when asked.
   - New repos/projects go under `/srv/dev/repos`.
   - To show Ethan an image (screenshot, chart, render), open it with the Read tool; the
     image appears in the tool result in chat. `SendUserFile` doesn't reach him outside

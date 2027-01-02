@@ -2,8 +2,8 @@
 name: pr
 description: >-
   Open a GitHub pull request from this workstation as the dev user. gh is
-  persistently authenticated for dev, so it just works; creates a feature
-  branch when on main/master/dev, commits outstanding work, and opens a
+  persistently authenticated for dev, so it just works; makes sure
+  the work is on a feature branch in a worktree, commits outstanding work, and opens a
   non-automerge PR with a brief description. Use whenever the user wants to open
   or create a PR / pull request, or runs /pr.
 ---
@@ -35,8 +35,8 @@ If that token is empty or the login still fails, stop and tell the user.
 
 `git branch --show-current`:
 
-- **`main` / `master` / `dev`** — you are on a base branch. Create a feature
-  branch first (see Step 3), then commit onto it. Name it lowercase and
+- **`main` / `master` / `dev`** — you are on a base branch. The work needs a
+  feature branch first (see Step 3). Name it lowercase and
   dash-separated (`x-y-z`); a `feat-`/`fix-` style prefix is a *suggestion*, not
   required — pick what fits.
 - **any other name** — treat it as an already-purposed feature branch and work
@@ -59,8 +59,13 @@ Hard gate: **all** intended changes must be committed before the PR is created.
 No confirmation is needed to commit (only the unrelated-changes gate above pauses
 for the user).
 
-- **Was on a base branch (main/master/dev):** create the feature branch first,
-  then commit everything in a single commit.
+- **On a base branch in a worktree:** create the feature branch there, then
+  commit everything in a single commit.
+- **On a base branch in the main checkout:** work should have started in a
+  worktree, so move it to one. Make a worktree in `<repo>/.claude/worktrees/<name>`
+  on a new feature branch from the main checkout's `HEAD`, and copy this session's
+  changes there, new files included. Check that the worktree has all of them, and
+  only then undo those same changes in the main checkout. Commit in the worktree.
 - **Already on a feature branch:** just commit any remaining changes onto the
   existing series.
 
