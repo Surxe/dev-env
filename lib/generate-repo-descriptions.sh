@@ -255,14 +255,15 @@ trap 'rm -f "$tmp"' EXIT
   echo
   echo "**All of Ethan's projects/repos are directories under \`$REPOS_DIR\`.**"
   echo "When Ethan names a repository — or just says \"repo\", \"the repo\", \"my"
-  echo "project\", etc. — resolve it to a directory in the list below and work there."
-  echo "Do this by default:"
+  echo "project\", etc. — resolve it to a directory in the list below. That"
+  echo "directory is the **main checkout: read there, but make changes in a worktree of"
+  echo "it** (\`<repo>/.claude/worktrees/<name>\`). Do this by default:"
   echo
   echo "- **Always look here first.** Before saying a repo can't be found, or asking"
   echo "  where it is, check \`$REPOS_DIR\` — e.g. \`ls $REPOS_DIR\` or"
   echo "  \`$REPOS_DIR/<name>\`. The name Ethan says is the directory name."
   echo "- Match loosely: names may differ in case/hyphenation from what Ethan types."
-  echo "- Each entry below gives the directory's **absolute path** — cd/read there"
+  echo "- Each entry below gives the directory's **absolute path** — read there"
   echo "  directly; don't re-discover it."
   echo "- The description is the repo's GitHub metadata (not the README), for"
   echo "  recognizing which project is which."
